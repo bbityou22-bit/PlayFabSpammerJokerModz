@@ -1,0 +1,131 @@
+import threading
+import string
+import random
+import time
+import os
+import requests
+from playfab import PlayFabSettings
+
+TopBanner = r"""
+    /$$$$$  /$$$$$$  /$$                           /$$      /$$                 /$$ /$$$$$$$$
+   |__  $$ /$$$_  $$| $$                          | $$$    /$$$                | $$|_____ $$ 
+      | $$| $$$$\ $$| $$   /$$  /$$$$$$   /$$$$$$ | $$$$  /$$$$  /$$$$$$   /$$$$$$$     /$$/ 
+      | $$| $$ $$ $$| $$  /$$/ /$$__  $$ /$$__  $$| $$ $$/$$ $$ /$$__  $$ /$$__  $$    /$$/  
+ /$$  | $$| $$\ $$$$| $$$$$$/ | $$$$$$$$| $$  \__/| $$  $$$| $$| $$  \ $$| $$  | $$   /$$/   
+| $$  | $$| $$ \ $$$| $$_  $$ | $$_____/| $$      | $$\  $ | $$| $$  | $$| $$  | $$  /$$/    
+|  $$$$$$/|  $$$$$$/| $$ \  $$|  $$$$$$$| $$      | $$ \/  | $$|  $$$$$$/|  $$$$$$$ /$$$$$$$$
+ \______/  \______/ |__/  \__/ \_______/|__/      |__/     |__/ \______/  \_______/|________/
+                                                                                             
+"""
+
+print(TopBanner)
+
+PlayFabSettings.TitleId = input('TitleID: ')
+
+print_count = 0
+print_count_lock = threading.Lock()
+
+def countdown(duration=10):
+    for i in range(duration, 0, -1):
+        time.sleep(1)
+
+def clear_console():
+    os.system('cls' if os.name == 'nt' else 'clear')
+
+def callback(success, failure, device_type):
+    global print_count
+    try:
+        if success:
+            print_count += 1
+            count_display = f'Account: {print_count} | '
+
+            print(count_display + f'< Success > User Created with {device_type} | TitleId: ' + PlayFabSettings.TitleId)
+            threading.Thread(target=countdown).start()
+    except Exception:
+        pass
+
+def do_random_gen():
+    title_id = PlayFabSettings.TitleId
+    device_types = {
+        "custom": {
+            "url": f"https://{title_id}.playfabapi.com/Client/LoginWithCustomID",
+            "key": "CustomId",
+            "name": "Custom ID"
+        },
+        "android": {
+            "url": f"https://{title_id}.playfabapi.com/Client/LoginWithAndroidDeviceID",
+            "key": "AndroidDeviceId",
+            "name": "Android"
+        },
+        "nintendo": {
+            "url": f"https://{title_id}.playfabapi.com/Client/LoginWithNintendoSwitchDeviceID",
+            "key": "NintendoSwitchDeviceId",
+            "name": "Nintendo Switch"
+        },
+        "ios": {
+            "url": f"https://{title_id}.playfabapi.com/Client/LoginWithIOSDeviceID",
+            "key": "DeviceId",
+            "name": "iOS"
+        }
+    }
+
+    while True:
+        selected_device = random.choice(list(device_types.values()))
+        device_id = ''.join(random.choices(string.ascii_uppercase + string.hexdigits, k=5))
+
+        if selected_device["key"] == "CustomId":
+            payload = {
+                "TitleId": title_id,
+                selected_device["key"]: f"custom-{random.randint(1000, 9999)}",
+                "CreateAccount": True,
+                "InfoRequestParameters": {
+                    "GetUserAccountInfo": True
+                }
+            }
+        else:
+            payload = {
+                "TitleId": title_id,
+                selected_device["key"]: device_id,
+                "CreateAccount": True,
+                "InfoRequestParameters": {
+                    "GetUserAccountInfo": True
+                }
+            }
+
+        retry_count = 0
+        while True:
+            try:
+                response = requests.post(selected_device["url"], json=payload)
+                response_data = response.json()
+
+                if response.status_code == 200 and "data" in response_data:
+                    callback(success=response_data['data'], failure=None, device_type=selected_device["name"])
+                else:
+                    callback(success=None, failure=response_data.get('error', {}), device_type=selected_device["name"])
+                break
+            except Exception as e:
+                print(f"An error occurred during API call: {e}")
+                if "throttled" in str(e).lower():
+                    retry_count += 1
+                    wait_time = 10 * (2 ** retry_count)
+                    print(f"Throttled! Retrying in {wait_time} seconds...")
+                    time.sleep(wait_time)
+                else:
+                    break
+
+
+threads = []
+
+for i in range(100):
+    t = threading.Thread(target=do_random_gen)
+    t.daemon = True
+    threads.append(t)
+
+for i in range(100):
+    threads[i].start()
+
+try:
+    while True:
+        time.sleep(1)
+except KeyboardInterrupt:
+    print("Process interrupted by user.")
